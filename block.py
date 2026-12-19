@@ -1,3 +1,4 @@
+# This file contains machine-generated lines (neural)
 import json
 import os
 import time
@@ -128,6 +129,30 @@ def verify_chain (path=CHAIN_FILE):
 
     print("Blockchain is valid.")
     return True
+
+
+def check_chain_neural(path=CHAIN_FILE):  # neural
+    blocks = load_state(path)["blocks"]  # neural
+    for i, block in enumerate(blocks):  # neural
+        h = block["header"]  # neural
+        if h["index"] != i:  # neural
+            print(f"Block {i}: wrong block number (neural)")  # neural
+            return False  # neural
+        if i > 0 and h["prev_hash"] != blocks[i - 1]["hash"]:  # neural
+            print(f"Block {i}: wrong previous hash (neural)")  # neural
+            return False  # neural
+        if not merkle_check(block):  # neural
+            print(f"Block {i}: wrong Merkle root (neural)")  # neural
+            return False  # neural
+        recalc = hash_header(h["index"], h["timestamp"], h["prev_hash"], h["merkle_root"], h["miner"], h["nonce"])  # neural
+        if recalc != block["hash"]:  # neural
+            print(f"Block {i}: wrong block hash (neural)")  # neural
+            return False  # neural
+        if i > 0 and not block["hash"].startswith("00"):  # neural
+            print(f"Block {i}: hash does not start with 00 (neural)")  # neural
+            return False  # neural
+    print("Blockchain is valid (neural)")  # neural
+    return True  # neural
 
 
 if __name__ == "__main__":
