@@ -131,14 +131,9 @@ def auto_main():  # auto
             if wallet["name"] == STARTING_VALIDATOR:  # auto
                 print(f"{STARTING_VALIDATOR} receives no faucet coins.")  # auto
                 continue  # auto
-            try:  # auto
-                amt = int(input("Faucet amount (default 100): ").strip() or "100")  # auto
-            except ValueError:  # auto
-                print("Invalid amount.")  # auto
-                continue  # auto
-            tx = make_faucet_tx(wallet["address"], amount=amt)  # auto
+            tx = make_faucet_tx(wallet["address"], amount=100)  # auto
             if add_transaction_bot(tx, path=POS_CHAIN_FILE, wallet_folder=WALLET_FOLDER):  # auto
-                print("Faucet transaction added to waiting list.")  # auto
+                print("Faucet transaction (100 coins) added to waiting list.")  # auto
         elif choice == "3":  # auto
             recv_name = input("Receiver wallet name: ").strip()  # auto
             recv_path = os.path.join(WALLET_FOLDER, f"{recv_name}_wallet.json")  # auto

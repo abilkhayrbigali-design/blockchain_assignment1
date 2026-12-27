@@ -155,17 +155,18 @@ def create_unstake(sender_wallet, amount, utxos, note="unstake", waiting=None):
     return create_transaction("unstake", refs, outputs, sender_wallet["private_key"], note=note)
 
 
-def validate_transaction(tx, utxos, waiting=None, sender=None):
+def validate_transaction(tx, utxos, waiting=None, sender=None, block_num=None):
+    prefix = f"Block {block_num}" if block_num is not None else "Rejected"
     waiting = waiting or []
     tx_type = tx.get("type")
 
     if tx_type not in VALID_TYPES:
-        print(f"Rejected: unknown transaction type '{tx_type}'.")
+        print(f"{prefix}: unknown transaction type '{tx_type}'.")
         return False
 
     outputs = tx.get("outputs", [])
     if not outputs:
-        print("Rejected: transaction has no outputs.")
+        print(f"{prefix}: transaction has no outputs.")
         return False
 
     # Rule 5: amount must be a positive whole number
@@ -173,7 +174,7 @@ def validate_transaction(tx, utxos, waiting=None, sender=None):
     for out in outputs:
         amt = out.get("amount")
         if not isinstance(amt, int) or isinstance(amt, bool) or amt <= 0:
-            print(f"Rejected: invalid amount '{amt}' (must be positive whole number).")
+            print(f"{prefix}: invalid amount '{amt}' (must be positive whole number).")
             return False
         total_out += amt
 
@@ -181,22 +182,22 @@ def validate_transaction(tx, utxos, waiting=None, sender=None):
     try:
         expected_id = compute_tx_id(tx)
     except (KeyError, TypeError):
-        print("Rejected: transaction is missing required fields.")
+        print(f"{prefix}: transaction is missing required fields.")
         return False
     if tx.get("id") != expected_id:
-        print("Rejected: transaction id does not match its contents.")
+        print(f"{prefix}: transaction id does not match its contents.")
         return False
 
     # Rules 1-4 and 6 do not apply to faucet, reward, genesis
     if tx_type in SYSTEM_TYPES:
         if tx.get("inputs"):
-            print(f"Rejected: system transaction '{tx_type}' must not have inputs.")
+            print(f"{prefix}: system transaction '{tx_type}' must not have inputs.")
             return False
         return True
 
     inputs = tx.get("inputs", [])
     if not inputs:
-        print("Rejected: user transaction must have at least one input.")
+        print(f"{prefix}: user transaction must have at least one input.")
         return False
 
     waiting_used = {
@@ -216,12 +217,12 @@ def validate_transaction(tx, utxos, waiting=None, sender=None):
 
         # Rule 1: input must exist and be unspent
         if u is None:
-            print(f"Rejected: input {k} does not exist or is already spent.")
+            print(f"{prefix}: double spend or missing input ({k} does not exist or is already spent).")
             return False
 
         # Rule 2: no double spend in this tx or waiting txs
         if k in seen or k in waiting_used:
-            print(f"Rejected: output {k} is used twice.")
+            print(f"{prefix}: double spend (output {k} is used twice).")
             return False
         seen.add(k)
 
@@ -229,30 +230,30 @@ def validate_transaction(tx, utxos, waiting=None, sender=None):
         if owner is None:
             owner = u["address"]
         elif u["address"] != owner:
-            print(f"Rejected: input {k} does not belong to the sender.")
+            print(f"{prefix}: input {k} does not belong to the sender.")
             return False
 
         # Rule 4: valid signature
         pub = address_to_public_key_artificial(u["address"])
         sig = inp.get("signature")
         if not isinstance(sig, int) or isinstance(sig, bool) or not verify(payload, sig, pub):
-            print(f"Rejected: wrong signature for input {k}.")
+            print(f"{prefix}: wrong signature for input {k}.")
             return False
 
         # Rule 7: transfer or stake cannot spend locked output; unstake must spend locked
         is_locked = bool(u.get("locked", False))
         if tx_type in ("transfer", "stake") and is_locked:
-            print(f"Rejected: {tx_type} cannot spend locked output {k}.")
+            print(f"{prefix}: {tx_type} cannot spend locked output {k}.")
             return False
         if tx_type == "unstake" and not is_locked:
-            print(f"Rejected: unstake must spend a locked output ({k} is unlocked).")
+            print(f"{prefix}: unstake must spend a locked output ({k} is unlocked).")
             return False
 
         total_in += u["amount"]
 
     # Rule 6: sum of inputs == sum of outputs
     if total_in != total_out:
-        print(f"Rejected: sum of inputs ({total_in}) != sum of outputs ({total_out}).")
+        print(f"{prefix}: sum of inputs ({total_in}) != sum of outputs ({total_out}).")
         return False
 
     # Rule 8: unstake must leave at least 1 locked coin in the whole system
@@ -277,7 +278,7 @@ def validate_transaction(tx, utxos, waiting=None, sender=None):
             locked_now - waiting_locked_spent + waiting_locked_new - locked_spent + locked_new
         )
         if remaining_locked <= 0:
-            print("Rejected: unstake would leave no locked coins in the whole system.")
+            print(f"{prefix}: unstake would leave no locked coins in the whole system.")
             return False
 
     return True
