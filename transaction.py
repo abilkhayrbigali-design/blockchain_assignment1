@@ -1,4 +1,3 @@
-# This file contains machine-generated lines (generated)
 import json
 import time
 
@@ -156,119 +155,143 @@ def create_unstake(sender_wallet, amount, utxos, note="unstake", waiting=None):
     return create_transaction("unstake", refs, outputs, sender_wallet["private_key"], note=note)
 
 
-def gen_validate_transaction(tx, utxos, waiting=None, sender=None):  # generated
-    gen_waiting = waiting or []  # generated
-    gen_tx_type = tx.get("type")  # generated
+def validate_transaction(tx, utxos, waiting=None, sender=None):
+    waiting = waiting or []
+    tx_type = tx.get("type")
 
-    if gen_tx_type not in VALID_TYPES:  # generated
-        print(f"Rejected: unknown transaction type '{gen_tx_type}'.")  # generated
-        return False  # generated
+    if tx_type not in VALID_TYPES:
+        print(f"Rejected: unknown transaction type '{tx_type}'.")
+        return False
 
-    gen_outputs = tx.get("outputs", [])  # generated
-    if not gen_outputs:  # generated
-        print("Rejected: transaction has no outputs.")  # generated
-        return False  # generated
+    outputs = tx.get("outputs", [])
+    if not outputs:
+        print("Rejected: transaction has no outputs.")
+        return False
 
     # Rule 5: amount must be a positive whole number
-    gen_total_out = 0  # generated
-    for gen_out in gen_outputs:  # generated
-        gen_amt = gen_out.get("amount")  # generated
-        if not isinstance(gen_amt, int) or isinstance(gen_amt, bool) or gen_amt <= 0:  # generated
-            print(f"Rejected: invalid amount '{gen_amt}' (must be positive whole number).")  # generated
-            return False  # generated
-        gen_total_out += gen_amt  # generated
+    total_out = 0
+    for out in outputs:
+        amt = out.get("amount")
+        if not isinstance(amt, int) or isinstance(amt, bool) or amt <= 0:
+            print(f"Rejected: invalid amount '{amt}' (must be positive whole number).")
+            return False
+        total_out += amt
+
+    # Verify transaction id matches hash of all fields without signatures
+    try:
+        expected_id = compute_tx_id(tx)
+    except (KeyError, TypeError):
+        print("Rejected: transaction is missing required fields.")
+        return False
+    if tx.get("id") != expected_id:
+        print("Rejected: transaction id does not match its contents.")
+        return False
 
     # Rules 1-4 and 6 do not apply to faucet, reward, genesis
-    if gen_tx_type in SYSTEM_TYPES:  # generated
-        return True  # generated
+    if tx_type in SYSTEM_TYPES:
+        if tx.get("inputs"):
+            print(f"Rejected: system transaction '{tx_type}' must not have inputs.")
+            return False
+        return True
 
-    gen_inputs = tx.get("inputs", [])  # generated
-    if not gen_inputs:  # generated
-        print("Rejected: user transaction must have at least one input.")  # generated
-        return False  # generated
+    inputs = tx.get("inputs", [])
+    if not inputs:
+        print("Rejected: user transaction must have at least one input.")
+        return False
 
-    gen_waiting_used = {  # generated
-        utxo_key(gen_i["tx_id"], gen_i["output_index"])  # generated
-        for gen_w in gen_waiting  # generated
-        for gen_i in gen_w.get("inputs", [])  # generated
-    }  # generated
+    waiting_used = {
+        utxo_key(i["tx_id"], i["output_index"])
+        for w in waiting
+        for i in w.get("inputs", [])
+    }
 
-    gen_seen = set()  # generated
-    gen_total_in = 0  # generated
-    gen_owner = sender  # generated
-    gen_payload = signing_payload(tx)  # generated
+    seen = set()
+    total_in = 0
+    owner = sender
+    payload = signing_payload(tx)
 
-    for gen_inp in gen_inputs:  # generated
-        gen_k = utxo_key(gen_inp["tx_id"], gen_inp["output_index"])  # generated
-        gen_u = get_utxo(utxos, gen_inp["tx_id"], gen_inp["output_index"])  # generated
+    for inp in inputs:
+        k = utxo_key(inp["tx_id"], inp["output_index"])
+        u = get_utxo(utxos, inp["tx_id"], inp["output_index"])
 
         # Rule 1: input must exist and be unspent
-        if gen_u is None:  # generated
-            print(f"Rejected: input {gen_k} does not exist or is already spent.")  # generated
-            return False  # generated
+        if u is None:
+            print(f"Rejected: input {k} does not exist or is already spent.")
+            return False
 
         # Rule 2: no double spend in this tx or waiting txs
-        if gen_k in gen_seen or gen_k in gen_waiting_used:  # generated
-            print(f"Rejected: output {gen_k} is used twice.")  # generated
-            return False  # generated
-        gen_seen.add(gen_k)  # generated
+        if k in seen or k in waiting_used:
+            print(f"Rejected: output {k} is used twice.")
+            return False
+        seen.add(k)
 
         # Rule 3: input belongs to sender
-        if gen_owner is None:  # generated
-            gen_owner = gen_u["address"]  # generated
-        elif gen_u["address"] != gen_owner:  # generated
-            print(f"Rejected: input {gen_k} does not belong to the sender.")  # generated
-            return False  # generated
+        if owner is None:
+            owner = u["address"]
+        elif u["address"] != owner:
+            print(f"Rejected: input {k} does not belong to the sender.")
+            return False
 
         # Rule 4: valid signature
-        gen_pub = address_to_public_key_artificial(gen_u["address"])  # generated
-        if "signature" not in gen_inp or not verify(gen_payload, gen_inp["signature"], gen_pub):  # generated
-            print(f"Rejected: wrong signature for input {gen_k}.")  # generated
-            return False  # generated
+        pub = address_to_public_key_artificial(u["address"])
+        sig = inp.get("signature")
+        if not isinstance(sig, int) or isinstance(sig, bool) or not verify(payload, sig, pub):
+            print(f"Rejected: wrong signature for input {k}.")
+            return False
 
         # Rule 7: transfer or stake cannot spend locked output; unstake must spend locked
-        gen_is_locked = bool(gen_u.get("locked", False))  # generated
-        if gen_tx_type in ("transfer", "stake") and gen_is_locked:  # generated
-            print(f"Rejected: {gen_tx_type} cannot spend locked output {gen_k}.")  # generated
-            return False  # generated
-        if gen_tx_type == "unstake" and not gen_is_locked:  # generated
-            print(f"Rejected: unstake must spend a locked output ({gen_k} is unlocked).")  # generated
-            return False  # generated
+        is_locked = bool(u.get("locked", False))
+        if tx_type in ("transfer", "stake") and is_locked:
+            print(f"Rejected: {tx_type} cannot spend locked output {k}.")
+            return False
+        if tx_type == "unstake" and not is_locked:
+            print(f"Rejected: unstake must spend a locked output ({k} is unlocked).")
+            return False
 
-        gen_total_in += gen_u["amount"]  # generated
+        total_in += u["amount"]
 
     # Rule 6: sum of inputs == sum of outputs
-    if gen_total_in != gen_total_out:  # generated
-        print(f"Rejected: sum of inputs ({gen_total_in}) != sum of outputs ({gen_total_out}).")  # generated
-        return False  # generated
+    if total_in != total_out:
+        print(f"Rejected: sum of inputs ({total_in}) != sum of outputs ({total_out}).")
+        return False
 
     # Rule 8: unstake must leave at least 1 locked coin in the whole system
-    if gen_tx_type == "unstake":  # generated
-        gen_locked_now = sum(u["amount"] for u in utxos.values() if u.get("locked", False))  # generated
-        gen_locked_spent = sum(  # generated
-            get_utxo(utxos, i["tx_id"], i["output_index"])["amount"]  # generated
-            for i in gen_inputs  # generated
-        )  # generated
-        gen_locked_new = sum(o["amount"] for o in gen_outputs if o.get("locked", False))  # generated
-        if gen_locked_now - gen_locked_spent + gen_locked_new <= 0:  # generated
-            print("Rejected: unstake would leave no locked coins in the whole system.")  # generated
-            return False  # generated
+    if tx_type == "unstake":
+        locked_now = sum(u["amount"] for u in utxos.values() if u.get("locked", False))
+        waiting_locked_spent = 0
+        waiting_locked_new = 0
+        for w in waiting:
+            for wi in w.get("inputs", []):
+                wu = get_utxo(utxos, wi["tx_id"], wi["output_index"])
+                if wu is not None and wu.get("locked", False):
+                    waiting_locked_spent += wu["amount"]
+            for wo in w.get("outputs", []):
+                if wo.get("locked", False):
+                    waiting_locked_new += wo["amount"]
+        locked_spent = sum(
+            get_utxo(utxos, i["tx_id"], i["output_index"])["amount"]
+            for i in inputs
+        )
+        locked_new = sum(o["amount"] for o in outputs if o.get("locked", False))
+        remaining_locked = (
+            locked_now - waiting_locked_spent + waiting_locked_new - locked_spent + locked_new
+        )
+        if remaining_locked <= 0:
+            print("Rejected: unstake would leave no locked coins in the whole system.")
+            return False
 
-    return True  # generated
+    return True
 
 
-validate_transaction = gen_validate_transaction  # generated
-
-
-def gen_apply_tx_to_utxos(tx, utxos):  # generated
-    for gen_inp in tx.get("inputs", []):  # generated
-        gen_k = utxo_key(gen_inp["tx_id"], gen_inp["output_index"])  # generated
-        utxos.pop(gen_k, None)  # generated
-        utxos.pop((gen_inp["tx_id"], gen_inp["output_index"]), None)  # generated
-    for gen_idx, gen_out in enumerate(tx.get("outputs", [])):  # generated
-        utxos[utxo_key(tx["id"], gen_idx)] = {  # generated
-            "address": gen_out["address"],  # generated
-            "amount": gen_out["amount"],  # generated
-            "locked": bool(gen_out.get("locked", False)),  # generated
-        }  # generated
-    return utxos  # generated
+def apply_tx_to_utxos(tx, utxos):
+    for inp in tx.get("inputs", []):
+        k = utxo_key(inp["tx_id"], inp["output_index"])
+        utxos.pop(k, None)
+        utxos.pop((inp["tx_id"], inp["output_index"]), None)
+    for idx, out in enumerate(tx.get("outputs", [])):
+        utxos[utxo_key(tx["id"], idx)] = {
+            "address": out["address"],
+            "amount": out["amount"],
+            "locked": bool(out.get("locked", False)),
+        }
+    return utxos
